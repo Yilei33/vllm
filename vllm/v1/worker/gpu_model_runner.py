@@ -963,6 +963,7 @@ class GPUModelRunner(
                 num_computed_tokens=new_req_data.num_computed_tokens,
                 output_token_ids=[],
                 lora_request=new_req_data.lora_request,
+                draft_lora_request=new_req_data.draft_lora_request,
             )
             self.requests[req_id] = req_state
 
@@ -1185,6 +1186,8 @@ class GPUModelRunner(
         req_state.prompt_embeds = new_req_data.prompt_embeds
         req_state.sampling_params = new_req_data.sampling_params
         req_state.pooling_params = new_req_data.pooling_params
+        req_state.lora_request = new_req_data.lora_request
+        req_state.draft_lora_request = new_req_data.draft_lora_request
         req_state.block_ids = new_req_data.block_ids
         req_state.num_computed_tokens = new_req_data.num_computed_tokens
         req_state.num_prompt_tokens = length_from_prompt_token_ids_or_embeds(
@@ -4088,6 +4091,40 @@ class GPUModelRunner(
                 )
             else:
                 mm_embed_inputs = None
+
+            # Activate draft LoRA before proposing if enabled
+            if (hasattr(self.drafter, 'draft_lora_enabled')
+                    and self.drafter.draft_lora_enabled):
+                # Reconstruct per-request token counts for LoRA mapping
+                num_reqs = self.input_batch.num_reqs
+                req_ids = self.input_batch.req_ids
+                _sched_tokens_per_req = np.array(
+                    [scheduler_output.num_scheduled_tokens[rid]
+                     for rid in req_ids],
+                    dtype=np.int32,
+                )
+                _sampled_per_req = np.ones(num_reqs, dtype=np.int32)
+                draft_prompt_lora_mapping, draft_token_lora_mapping, draft_lora_requests = (
+                    self.input_batch.make_draft_lora_inputs(
+                        _sched_tokens_per_req, _sampled_per_req
+                    )
+                )
+                logger.info(
+                    "GPU runner diag: calling set_active_draft_loras with %d requests, mapping sizes (%d, %d)",
+                    len(draft_lora_requests),
+                    len(draft_prompt_lora_mapping),
+                    len(draft_token_lora_mapping),
+                )
+                logger.info(
+                    "GPU runner diag: lora_requests=%s",
+                    sorted((r.lora_name, r.lora_int_id) for r in draft_lora_requests),
+                )
+                self.drafter.set_active_draft_loras(
+                    prompt_lora_mapping=draft_prompt_lora_mapping,
+                    token_lora_mapping=draft_token_lora_mapping,
+                    draft_lora_requests=draft_lora_requests,
+                )
+                logger.info("GPU runner diag: set_active_draft_loras completed")
 
             draft_token_ids = self.drafter.propose(
                 target_token_ids=target_token_ids,

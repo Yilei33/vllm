@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 from pydantic import Field, SkipValidation, model_validator
 from typing_extensions import Self
 
+from vllm.config.lora import LoRAConfig
 from vllm.config.model import ModelConfig
 from vllm.config.parallel import ParallelConfig
 from vllm.config.utils import config
@@ -138,6 +139,15 @@ class SpeculativeConfig:
     draft_parallel_config: SkipValidation[ParallelConfig] = None  # type: ignore
     """The parallel configuration for the draft model initialized internal."""
 
+    # Draft model LoRA configuration
+    draft_lora_config: SkipValidation[LoRAConfig] | None = None
+    """LoRA configuration specifically for the draft model. Independent from
+    the target model's lora_config. Only valid when method is 'draft_model'."""
+    draft_lora_map: dict[str, str] | None = None
+    """Mapping from target LoRA name to draft LoRA name. Used to resolve
+    which draft LoRA adapter to activate based on the target LoRA request.
+    Keys are target lora_name, values are draft lora_name."""
+
     # Suffix decoding configuration
     suffix_decoding_max_tree_depth: int = 24
     """The maximum depth of the suffix decoding global and prompt trees. The
@@ -175,6 +185,10 @@ class SpeculativeConfig:
         # Eagle3 affects the computation graph because it returns intermediate
         # hidden states in addition to the final hidden state.
         factors.append(self.method == "eagle3")
+        # Draft LoRA affects the computation graph structure
+        factors.append(self.draft_lora_config is not None)
+        if self.draft_lora_config:
+            factors.append(self.draft_lora_config.compute_hash())
         hash_str = safe_hash(str(factors).encode(), usedforsecurity=False).hexdigest()
         return hash_str
 
@@ -707,6 +721,24 @@ class SpeculativeConfig:
                 f"Eagle3 is only supported for {eagle3_target_supported} models. "  # noqa: E501
                 f"Got {self.target_model_config.hf_text_config.model_type=}"
             )
+        # Validate draft LoRA configuration
+        if self.draft_lora_config is not None and not self.uses_draft_model():
+            raise ValueError(
+                "draft_lora_config is only valid when speculative method "
+                "is 'draft_model'. Got method=%s" % self.method
+            )
+        if self.draft_lora_map is not None:
+            if self.draft_lora_config is None:
+                raise ValueError(
+                    "draft_lora_map requires draft_lora_config to be set."
+                )
+            for target_name, draft_name in self.draft_lora_map.items():
+                if not target_name or not draft_name:
+                    raise ValueError(
+                        "draft_lora_map entries cannot have empty keys or "
+                        "values. Got: '%s' -> '%s'" % (target_name, draft_name)
+                    )
+
         self.verify_equal_vocab_size_if_draft_model()
         return self
 

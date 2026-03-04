@@ -44,6 +44,7 @@ class CachedRequestState:
     xdrope_positions: torch.Tensor | None = None
 
     lora_request: LoRARequest | None = None
+    draft_lora_request: LoRARequest | None = None
     prompt_embeds: torch.Tensor | None = None
 
     # Used when both async_scheduling and spec_decode are enabled.
@@ -215,6 +216,9 @@ class InputBatch:
         self.request_lora_mapping = np.zeros((self.max_num_reqs,), dtype=np.int64)
         self.lora_id_to_request_ids: dict[int, set[str]] = {}
         self.lora_id_to_lora_request: dict[int, LoRARequest] = {}
+        self.request_draft_lora_mapping = np.zeros((self.max_num_reqs,), dtype=np.int64)
+        self.draft_lora_id_to_request_ids: dict[int, set[str]] = {}
+        self.draft_lora_id_to_lora_request: dict[int, LoRARequest] = {}
 
         # req_index -> generator
         # NOTE(woosuk): The indices of the requests that do not have their own
@@ -438,6 +442,19 @@ class InputBatch:
             # No LoRA
             self.request_lora_mapping[req_index] = 0
 
+        # Add request draft lora ID
+        if request.draft_lora_request:
+            draft_lora_id = request.draft_lora_request.lora_int_id
+            if draft_lora_id not in self.draft_lora_id_to_request_ids:
+                self.draft_lora_id_to_request_ids[draft_lora_id] = set()
+
+            self.request_draft_lora_mapping[req_index] = draft_lora_id
+            self.draft_lora_id_to_request_ids[draft_lora_id].add(request.req_id)
+            self.draft_lora_id_to_lora_request[draft_lora_id] = request.draft_lora_request
+        else:
+            # No draft LoRA
+            self.request_draft_lora_mapping[req_index] = 0
+
         return req_index
 
     def update_req_spec_token_ids(
@@ -494,6 +511,16 @@ class InputBatch:
                 del self.lora_id_to_request_ids[lora_id]
                 del self.lora_id_to_lora_request[lora_id]
             self.request_lora_mapping[req_index] = 0
+
+        # Draft LoRA
+        draft_lora_id = self.request_draft_lora_mapping[req_index]
+        if draft_lora_id != 0:
+            draft_lora_req_ids = self.draft_lora_id_to_request_ids[draft_lora_id]
+            draft_lora_req_ids.discard(req_id)
+            if not draft_lora_req_ids:
+                del self.draft_lora_id_to_request_ids[draft_lora_id]
+                del self.draft_lora_id_to_lora_request[draft_lora_id]
+            self.request_draft_lora_mapping[req_index] = 0
 
         if self.is_pooling_model:
             self.pooling_params.pop(req_id, None)
@@ -578,6 +605,10 @@ class InputBatch:
         self.request_lora_mapping[i1], self.request_lora_mapping[i2] = (
             self.request_lora_mapping[i2],
             self.request_lora_mapping[i1],
+        )
+        self.request_draft_lora_mapping[i1], self.request_draft_lora_mapping[i2] = (
+            self.request_draft_lora_mapping[i2],
+            self.request_draft_lora_mapping[i1],
         )
 
         if self.is_pooling_model:
@@ -704,6 +735,9 @@ class InputBatch:
             self.request_lora_mapping[empty_index] = self.request_lora_mapping[
                 last_req_index
             ]
+            self.request_draft_lora_mapping[empty_index] = (
+                self.request_draft_lora_mapping[last_req_index]
+            )
 
             if self.is_pooling_model:
                 last_req_index -= 1
@@ -912,6 +946,28 @@ class InputBatch:
 
         active_lora_requests: set[LoRARequest] = set(
             self.lora_id_to_lora_request.values()
+        )
+
+        return prompt_lora_mapping, token_lora_mapping, active_lora_requests
+
+    def make_draft_lora_inputs(
+        self, num_scheduled_tokens: np.ndarray, num_sampled_tokens: np.ndarray
+    ) -> tuple[tuple[int, ...], tuple[int, ...], set[LoRARequest]]:
+        """
+        Given the num_scheduled_tokens for each request in the batch, return
+        datastructures used to activate the current draft-side LoRAs.
+
+        Returns:
+            1. prompt_lora_mapping: tuple of size np.sum(num_sampled_tokens)
+            2. token_lora_mapping: tuple of size np.sum(num_scheduled_tokens)
+            3. draft_lora_requests: set of relevant draft LoRA requests
+        """
+        req_lora_mapping = self.request_draft_lora_mapping[: self.num_reqs]
+        prompt_lora_mapping = tuple(req_lora_mapping.repeat(num_sampled_tokens))
+        token_lora_mapping = tuple(req_lora_mapping.repeat(num_scheduled_tokens))
+
+        active_lora_requests: set[LoRARequest] = set(
+            self.draft_lora_id_to_lora_request.values()
         )
 
         return prompt_lora_mapping, token_lora_mapping, active_lora_requests

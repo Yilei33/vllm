@@ -164,11 +164,14 @@ def create_vllm_config_for_draft_model(
     new_parallel_config = replace(
         old_spec_config.draft_parallel_config, rank=old.parallel_config.rank
     )
+    # Inject draft LoRA config if specified; otherwise keep None
+    draft_lora_config = old_spec_config.draft_lora_config
     new: VllmConfig = replace(
         old,
         quant_config=None,
         parallel_config=new_parallel_config,
         model_config=old_spec_config.draft_model_config,
+        lora_config=draft_lora_config,
     )
     return new
 

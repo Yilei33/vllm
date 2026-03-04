@@ -40,6 +40,7 @@ class NewRequestData:
     block_ids: tuple[list[int], ...]
     num_computed_tokens: int
     lora_request: LoRARequest | None
+    draft_lora_request: LoRARequest | None = None
     prompt_embeds: "torch.Tensor | None" = None
 
     # Only used for v2 model runner.
@@ -61,6 +62,7 @@ class NewRequestData:
             block_ids=block_ids,
             num_computed_tokens=request.num_computed_tokens,
             lora_request=request.lora_request,
+            draft_lora_request=request.draft_lora_request,
             prompt_embeds=request.prompt_embeds,
             prefill_token_ids=prefill_token_ids,
         )
@@ -79,6 +81,7 @@ class NewRequestData:
             f"block_ids={self.block_ids},"
             f"num_computed_tokens={self.num_computed_tokens},"
             f"lora_request={self.lora_request},"
+            f"draft_lora_request={self.draft_lora_request},"
             f"prompt_embeds_shape={prompt_embeds_shape}"
             ")"
         )
@@ -104,6 +107,7 @@ class NewRequestData:
             f"block_ids={self.block_ids},"
             f"num_computed_tokens={self.num_computed_tokens},"
             f"lora_request={self.lora_request},"
+            f"draft_lora_request={self.draft_lora_request},"
             f"prompt_embeds_shape={prompt_embeds_shape}"
             ")"
         )

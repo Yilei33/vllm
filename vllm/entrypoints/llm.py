@@ -400,6 +400,7 @@ class LLM:
         *,
         use_tqdm: bool | Callable[..., tqdm] = True,
         lora_request: list[LoRARequest] | LoRARequest | None = None,
+        draft_lora_request: list[LoRARequest] | LoRARequest | None = None,
         priority: list[int] | None = None,
         tokenization_kwargs: dict[str, Any] | None = None,
     ) -> list[RequestOutput]:
@@ -423,6 +424,10 @@ class LLM:
                 it is used to create the progress bar.
                 If `False`, no progress bar is created.
             lora_request: LoRA request to use for generation, if any.
+            draft_lora_request: Draft-model LoRA request to use for generation,
+                if any. This is independent from the target model's
+                ``lora_request`` and is only applied to the draft model in
+                speculative decoding.
             priority: The priority of the requests, if any.
                 Only applicable when priority scheduling policy is enabled.
                 If provided, must be a list of integers matching the length
@@ -451,6 +456,7 @@ class LLM:
             params=sampling_params,
             use_tqdm=use_tqdm,
             lora_request=lora_request,
+            draft_lora_request=draft_lora_request,
             tokenization_kwargs=tokenization_kwargs,
             priority=priority,
         )
@@ -1719,6 +1725,7 @@ class LLM:
         *,
         use_tqdm: bool | Callable[..., tqdm] = True,
         lora_request: list[LoRARequest] | LoRARequest | None = None,
+        draft_lora_request: list[LoRARequest] | LoRARequest | None = None,
         priority: list[int] | None = None,
         tokenization_kwargs: dict[str, Any] | None = None,
     ):
@@ -1753,6 +1760,7 @@ class LLM:
             lora_request=self._get_modality_specific_lora_reqs(
                 engine_prompts, lora_request
             ),
+            draft_lora_request=draft_lora_request,
             tokenization_kwargs=tokenization_kwargs,
             priority=priority,
         )
@@ -1811,12 +1819,16 @@ class LLM:
         *,
         use_tqdm: bool | Callable[..., tqdm] = True,
         lora_request: Sequence[LoRARequest | None] | LoRARequest | None,
+        draft_lora_request: Sequence[LoRARequest | None] | LoRARequest | None = None,
         tokenization_kwargs: dict[str, Any] | None = None,
         priority: list[int] | None = None,
     ) -> None:
         num_requests = len(prompts)
         seq_params = self._params_to_seq(params, num_requests)
         seq_lora_requests = self._lora_request_to_seq(lora_request, num_requests)
+        seq_draft_lora_requests = self._lora_request_to_seq(
+            draft_lora_request, num_requests
+        )
         seq_priority = self._priority_to_seq(priority, num_requests)
 
         for sp in seq_params:
@@ -1838,6 +1850,7 @@ class LLM:
                     prompt,
                     seq_params[i],
                     lora_request=seq_lora_requests[i],
+                    draft_lora_request=seq_draft_lora_requests[i],
                     tokenization_kwargs=tokenization_kwargs,
                     priority=seq_priority[i],
                 )
@@ -1852,6 +1865,7 @@ class LLM:
         prompt: PromptType | DictPrompt | TokPrompt,
         params: SamplingParams | PoolingParams,
         lora_request: LoRARequest | None = None,
+        draft_lora_request: LoRARequest | None = None,
         tokenization_kwargs: dict[str, Any] | None = None,
         priority: int = 0,
     ) -> str:
@@ -1881,6 +1895,7 @@ class LLM:
             prompt,
             params,
             lora_request=lora_request,
+            draft_lora_request=draft_lora_request,
             tokenization_kwargs=tokenization_kwargs,
             priority=priority,
             supported_tasks=self.supported_tasks,
@@ -1891,6 +1906,7 @@ class LLM:
             engine_request,
             params,
             lora_request=lora_request,
+            draft_lora_request=draft_lora_request,
             tokenization_kwargs=tokenization_kwargs,
             priority=priority,
             prompt_text=prompt_text,

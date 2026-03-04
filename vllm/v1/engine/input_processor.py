@@ -332,6 +332,20 @@ class InputProcessor:
                 "[lora_path]` to use the LoRA tokenizer."
             )
 
+    def _validate_draft_lora(self, draft_lora_request: LoRARequest | None) -> None:
+        if draft_lora_request is None:
+            return
+
+        speculative_config = self.vllm_config.speculative_config
+        draft_lora_config = (
+            None if speculative_config is None else speculative_config.draft_lora_config
+        )
+        if draft_lora_config is None:
+            raise ValueError(
+                "Got draft_lora_request "
+                f"{draft_lora_request} but draft LoRA is not enabled!"
+            )
+
     def _validate_structured_output(self, params: SamplingParams) -> None:
         if not params.structured_outputs or not self.structured_outputs_config:
             return
@@ -525,6 +539,7 @@ class InputProcessor:
         params: SamplingParams | PoolingParams,
         arrival_time: float | None = None,
         lora_request: LoRARequest | None = None,
+        draft_lora_request: LoRARequest | None = None,
         tokenization_kwargs: dict[str, Any] | None = None,
         trace_headers: Mapping[str, str] | None = None,
         priority: int = 0,
@@ -533,6 +548,7 @@ class InputProcessor:
         resumable: bool = False,
     ) -> EngineCoreRequest:
         self._validate_lora(lora_request)
+        self._validate_draft_lora(draft_lora_request)
         self._validate_params(params, supported_tasks)
 
         parallel_config = self.vllm_config.parallel_config
@@ -663,6 +679,7 @@ class InputProcessor:
             eos_token_id=eos_token_id,
             arrival_time=arrival_time,
             lora_request=lora_request,
+            draft_lora_request=draft_lora_request,
             cache_salt=decoder_inputs.get("cache_salt"),
             priority=priority,
             data_parallel_rank=data_parallel_rank,
